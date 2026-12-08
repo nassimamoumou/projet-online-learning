@@ -1,0 +1,304 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[french]{babel}
+\usepackage[margin=2cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{caption}
+\usepackage{titlesec}
+\usepackage{needspace}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.16}
+\usepackage[table]{xcolor}
+\definecolor{marine}{HTML}{1F3A5F}
+\definecolor{bleu}{HTML}{2E6DA4}
+\definecolor{ciel}{HTML}{E6EEF6}
+\definecolor{brume}{HTML}{D5E2EF}
+\usepackage[colorlinks=true,urlcolor=bleu,linkcolor=marine]{hyperref}
+\arrayrulecolor{bleu}
+\titleformat{\section}{\Large\bfseries\color{marine}}{\thesection}{0.8em}{}
+\titleformat{\subsection}{\normalsize\bfseries\color{bleu}}{\thesubsection}{0.8em}{}
+\frenchsetup{StandardItemLabels=true,SmallCapsFigTabCaptions=false}
+\renewcommand{\labelitemi}{\textcolor{bleu}{\textbullet}}
+\setlist[enumerate]{label=\textcolor{marine}{\bfseries\arabic*.}}
+\captionsetup{labelfont={bf,color=marine},hypcap=false}
+
+\setlength{\parskip}{0.3em}
+\setlength{\parindent}{0pt}
+\setlist{itemsep=0.1em,topsep=0.2em}
+\captionsetup{font=small,skip=4pt}
+\titlespacing*{\section}{0pt}{0.9em}{0.4em}
+\titlespacing*{\subsection}{0pt}{0.6em}{0.2em}
+\DeclareMathOperator*{\argmin}{arg\,min}
+
+\begin{document}
+
+\begin{center}
+{\color{marine}\Large\bfseries Note de cadrage -- Projet Online Learning}\\[0.3em]
+Prévision en ligne de la température d'huile d'un transformateur électrique (ETTh1)\\[0.5em]
+\textbf{Groupe :} Nassima Moumou, Danielle Tongue Kandeu, Anne-Danielle Babo\\[0.1em]
+Master 2 -- Online Learning (P. Minchella) -- 29 novembre 2026
+\end{center}
+{\color{bleu}\rule{\textwidth}{1pt}}
+
+%======================================================================
+\section{Jeu de données retenu}\label{sec:data}
+
+\begin{center}
+\small
+\begin{tabular}{>{\bfseries\color{marine}}l p{12.4cm}}
+\toprule
+Source & ETDataset, fichier \texttt{ETTh1.csv} (\url{https://github.com/zhouhaoyi/ETDataset}),
+jeu n\textsuperscript{o}\,9 de la liste ; Zhou et al., \emph{Informer}, AAAI 2021. Données d'un
+transformateur électrique en Chine, téléchargeables sans compte. \\
+Période & du 01/07/2016 00\,h au 26/06/2018 19\,h (environ deux ans) \\
+Fréquence & horaire, soit 17\,420 observations \\
+Variable cible & \texttt{OT} (\emph{Oil Temperature}), température de l'huile en °C \\
+Covariables & 6 charges électriques : \texttt{HUFL}, \texttt{HULL}, \texttt{MUFL}, \texttt{MULL},
+\texttt{LUFL}, \texttt{LULL} (charges utiles et inutiles aux niveaux haut, moyen et bas) \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+%======================================================================
+\section{Statistiques descriptives}\label{sec:stats}
+
+\subsection*{Résumé des variables}
+
+\begin{center}
+\small
+\begin{tabular}{lrrrrrr}
+\toprule
+\rowcolor{ciel} Variable & Moyenne & Écart-type & Min & Médiane & Max & Valeurs $<0$ \\
+\midrule
+OT (°C) & 13,32 & 8,57 & $-4{,}08$ & 11,40 & 46,01 & 154 \\
+HUFL & 7,38 & 7,07 & $-22{,}71$ & 8,77 & 23,64 & 2\,318 \\
+HULL & 2,24 & 2,04 & $-4{,}76$ & 2,21 & 10,11 & 2\,342 \\
+MUFL & 4,30 & 6,83 & $-25{,}09$ & 5,97 & 17,34 & 2\,943 \\
+MULL & 0,88 & 1,81 & $-5{,}93$ & 0,96 & 7,75 & 5\,001 \\
+LUFL & 3,07 & 1,16 & $-1{,}19$ & 2,83 & 8,50 & 1 \\
+LULL & 0,86 & 0,60 & $-1{,}37$ & 0,98 & 3,05 & 1\,669 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection*{Valeurs manquantes et zéros}
+
+Aucune valeur manquante, aucune heure absente ou en double. En revanche, OT vaut exactement 0 à
+111 reprises (dont 92 en 2018, jusqu'à 9 heures de suite) et on trouve 27 périodes d'au moins
+3 heures où la valeur ne change pas (jusqu'à 23 heures). Ce sont probablement des blocages du
+capteur. Nous ne les corrigerons pas, car une interpolation utiliserait le futur ; nous les
+signalerons dans l'analyse des erreurs. Les valeurs négatives des charges sont des flux de sens
+opposé, pas des erreurs.
+
+\subsection*{Tendance et ruptures}
+
+
+
+La température moyenne passe de 33,8 °C en juillet 2016 à 21,0 °C en juillet 2017
+($-12{,}8$ °C pour un même mois), puis à 9,5 °C en juin 2018 (figure~\ref{fig:ot}). Le test KPSS
+rejette la stationnarité (statistique 14,8, $p < 0{,}01$) et le test ADF rejette la racine unitaire
+(statistique $-3{,}76$, $p \approx 0{,}003$) : il s'agit d'une dérive du niveau plutôt que d'une
+marche aléatoire. La variabilité baisse aussi : l'écart-type des variations horaires passe de
+1,63 °C (juillet 2016) à environ 0,6 °C en 2018. On compte enfin 34 ruptures ponctuelles, des sauts
+de plus de 5 °C en une heure.
+
+\vspace{0.4em}\noindent\begin{minipage}{\textwidth}
+\begin{center}
+\begin{tikzpicture}
+\begin{axis}[
+  width=0.92\textwidth, height=4.2cm,
+  xmin=-0.5, xmax=23.5, ymin=-5, ymax=45,
+  xtick={0,3,6,9,12,15,18,21},
+  xticklabels={juil.\ 16, oct.\ 16, janv.\ 17, avr.\ 17, juil.\ 17, oct.\ 17, janv.\ 18, avr.\ 18},
+  ylabel={OT (°C)},
+  tick label style={font=\footnotesize}, label style={font=\small},
+  ymajorgrids, grid style={bleu!15}, axis line style={marine!60},
+]
+\fill[ciel!70] (axis cs:11.5,-5) rectangle (axis cs:15.5,45);
+\fill[brume] (axis cs:15.5,-5) rectangle (axis cs:23.5,45);
+\node[font=\scriptsize] at (axis cs:5.5,41) {échauffement};
+\node[font=\scriptsize] at (axis cs:13.5,41) {validation};
+\node[font=\scriptsize] at (axis cs:19.5,41) {test};
+\addplot[only marks, mark=*, mark size=1.6pt, marine, mark options={fill=bleu, draw=marine},
+  error bars/.cd, y dir=both, y explicit, error mark=none, error bar style={bleu, line width=0.9pt}]
+  table[x=i, y=moy,
+        y error plus expr=\thisrow{q95}-\thisrow{moy},
+        y error minus expr=\thisrow{moy}-\thisrow{q05}] {
+i  moy    q05    q95
+0  33.80  21.67  42.20
+1  31.15  24.42  36.86
+2  23.04  13.57  28.42
+3  17.15  10.14  22.93
+4  13.51   4.29  20.12
+5   9.58   1.27  16.95
+6   7.96   4.44  13.29
+7   8.50   2.46  14.24
+8   9.38   4.50  14.28
+9  15.42   7.53  21.88
+10 17.64  11.47  23.26
+11 18.08  13.30  22.09
+12 21.04  16.61  24.69
+13 16.15  10.70  20.96
+14 13.30   8.44  17.03
+15  9.54   5.50  14.62
+16  7.45   3.17  11.19
+17  4.42   1.83   7.11
+18  2.38  -2.18   6.12
+19  3.84   1.52   6.47
+20  6.67   1.83  11.61
+21  8.23   3.51  12.73
+22 10.24   6.40  15.55
+23  9.47   6.05  12.31
+};
+\end{axis}
+\end{tikzpicture}
+\captionof{figure}{Moyenne mensuelle de OT (points) et intervalle entre les quantiles 5\,\% et
+95\,\% des valeurs horaires (barres). Zones grisées : découpage de l'évaluation
+(section~\ref{sec:protocole}). Juin 2018 s'arrête au 26.}
+\label{fig:ot}
+\end{center}
+\end{minipage}
+
+\subsection*{Saisonnalités}
+
+Le cycle journalier est net : en moyenne, OT est minimale vers 6\,h (12,3 °C) et maximale vers
+16\,h (14,7 °C), avec un écart journalier médian de 4,8 °C. L'effet du jour de la semaine est faible
+(moyennes entre 12,9 et 13,7 °C). Une saisonnalité annuelle (hivers froids) s'ajoute à la tendance.
+L'autocorrélation vaut 0,994 à 1 heure, 0,941 à 24 heures et 0,870 à une semaine.
+
+\subsection*{Distribution de la cible}
+
+OT est asymétrique à droite (coefficient d'asymétrie 0,97, kurtosis en excès 0,78) : la médiane
+vaut 11,4 °C, mais le quantile à 90\,\% atteint 24,6 °C et celui à 99\,\% 38,7 °C. Les corrélations
+avec les charges sont faibles (au plus 0,22), l'information est donc surtout dans les valeurs passées
+de OT.
+
+%======================================================================
+\section{Tâche et modèles à tester}\label{sec:modeles}
+
+\subsection*{Tâche précise}
+
+\begin{itemize}
+  \item \textbf{Horizon :} une heure. À chaque tour $t$, le modèle prévoit, observe $y_t$, subit
+  la perte, puis se met à jour.
+  \item \textbf{Granularité :} horaire, sur l'unique série OT.
+  \item \textbf{Quantile visé :} $\tau = c_b/(c_h + c_b) = 0{,}9$, en supposant qu'une
+  sous-estimation coûte 9 fois plus qu'une surestimation ($c_b = 9$, $c_h = 1$). Nous testerons
+  aussi $\tau \in \{0{,}5\,;\,0{,}8\,;\,0{,}95\}$.
+\end{itemize}
+
+Les modèles linéaires utilisent, pour $t \ge t_0 = 169$, le vecteur connu avant $y_t$
+\[
+z_t = \bigl(1,\; y_{t-1},\; y_{t-2},\; y_{t-24},\; y_{t-168},\; \text{6 charges en } t-1,\;
+\sin(2\pi h_t/24),\; \cos(2\pi h_t/24)\bigr) \in \mathbb{R}^{13},
+\]
+où $h_t$ est l'heure. Les variables sont centrées et réduites avec une moyenne et une variance mises à
+jour au fil de l'eau. Notations du cours : $\hat y_t = \theta_t^\top z_t$, $e_t = \hat y_t - y_t$,
+$\ell_t(\theta) = \frac12(\theta^\top z_t - y_t)^2$ et $g_t = e_t z_t$.
+
+\subsection*{Modèles}
+
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.35}
+\begin{tabular}{>{\raggedright\arraybackslash}p{3.7cm} l}
+\toprule
+\rowcolor{ciel} Méthode & Prévision ou mise à jour \\
+\midrule
+Persistance / naïve saisonnière & $\hat y_t = y_{t-1}$ \; / \; $\hat y_t = y_{t-24}$ \\
+FTL & $\theta_{t+1} \in \argmin_{\theta \in K} \sum_{s \le t} \ell_s(\theta)$ \\
+FTRL & $\theta_{t+1} \in \argmin_{\theta \in K} \bigl\{ \sum_{s \le t} \ell_s(\theta) + \frac{1}{\eta} R(\theta) \bigr\}$, \; $R(\theta) = \frac12 \|\theta_{-0}\|_2^2$ \\
+OGD régressive & $\theta_{t+1} = \Pi_K\bigl(\theta_t - \eta_t e_t z_t\bigr)$ \\
+OGD pénalisée (ridge) & $\theta_{t+1} = \Pi_K\bigl((1 - \eta_t \lambda)\theta_t - \eta_t e_t z_t\bigr)$ \\
+Newsvendor & $q_{t+1} = \Pi_{[-5,\,5]}\bigl(q_t - \eta_t (\mathbf{1}\{y_t < \hat q_t\} - \tau)\bigr)$, \; $\hat q_t = y_{t-1} + q_t$ \\
+Newsvendor avec covariables & $\theta_{t+1} = \Pi_K\bigl(\theta_t - \eta_t (\mathbf{1}\{y_t < \theta_t^\top z_t\} - \tau) z_t\bigr)$ \\
+\bottomrule
+\end{tabular}
+\captionof{table}{Méthodes comparées. $K = \{\theta : \|\theta\|_2 \le B\}$ ; $\theta_{-0}$ est
+$\theta$ sans l'interception, non pénalisée.}
+\end{center}
+
+Le newsvendor simple apprend le quantile $\tau$ de la variation horaire, ajouté à la dernière valeur
+observée, pour suivre un niveau qui dérive. \textbf{Bonus :} SARIMA$(1,0,1)(1,0,1)_{24}$ et LightGBM,
+réestimés chaque semaine.
+
+%======================================================================
+\needspace{12\baselineskip}
+\section{Protocole d'évaluation et interprétations attendues}\label{sec:protocole}
+
+\subsection*{Période de test}
+
+Les modèles parcourent la série une seule fois, sans réinitialisation :
+
+\begin{center}
+\small
+\begin{tabular}{llrl}
+\toprule
+\rowcolor{ciel} Période & Dates & Durée & Rôle \\
+\midrule
+Échauffement & 01/07/2016 -- 30/06/2017 & 8\,760 h & apprentissage, pas d'évaluation \\
+Validation & 01/07/2017 -- 31/10/2017 & 2\,952 h & choix de $\eta$, $\lambda$, $B$ et $\gamma$, puis gel \\
+Test & 01/11/2017 -- 26/06/2018 & $T = 5\,708$ h & calcul de toutes les métriques \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Le test est plus froid que la validation (6,6 °C contre 15,0 °C en moyenne) : il vérifie si les
+réglages résistent à un changement de régime.
+
+\subsection*{Métriques}
+
+\begin{itemize}
+  \item \textbf{Prévision ponctuelle :} MAE (principale), RMSE et MASE (échelle : naïve saisonnière
+  sur l'échauffement).
+  \item \textbf{Quantile et décision :} perte pinball $\rho_\tau(y_t - q_t)$, coût newsvendor
+  $c_h(q_t - y_t)^+ + c_b(y_t - q_t)^+$ et taux de rupture $\frac1T\sum_t \mathbf{1}\{y_t > q_t\}$,
+  à comparer à 10\,\%.
+  \item \textbf{Regret :} pour chaque algorithme $A$, avec un même comparateur linéaire recalculé à
+  chaque horizon sur le test,
+  $\mathrm{Reg}^A_t = \sum_{s=t_1}^{t} \ell_s(\theta^A_s) - \min_{\theta \in K} \sum_{s=t_1}^{t} \ell_s(\theta)$,
+  tracé sous la forme $\mathrm{Reg}^A_t / n_t$ avec $n_t = t - t_1 + 1$.
+  \item \textbf{Erreurs dans le temps :} MAE glissante sur une semaine.
+\end{itemize}
+
+\subsection*{Intervalles de confiance bootstrap}
+
+Les pertes étant dépendantes dans le temps, nous utiliserons un bootstrap par blocs circulaires,
+avec $L = 24$ ($T^{1/3} \approx 18$, arrondi à une journée), $B = 2\,000$ et une graine fixée. Les
+mêmes indices servent à tous les modèles (bootstrap apparié), ce qui donne un intervalle sur l'écart
+avec la persistance :
+\[
+\Delta_m^{*(b)} = M_m^{*(b)} - M_{\text{pers}}^{*(b)}, \qquad
+IC_{95\%} = \bigl[\, q_{0{,}025}(\Delta_m^{*}),\; q_{0{,}975}(\Delta_m^{*}) \,\bigr].
+\]
+Si cet intervalle contient 0, la supériorité du modèle n'est pas établie. \textbf{Métriques
+retenues :} la MAE pour les prévisions ponctuelles, car elle est en °C donc lisible, et moins
+sensible que la RMSE aux sauts brusques ; la perte pinball pour les quantiles, car c'est la perte
+que le newsvendor minimise. Nous testerons aussi $L \in \{12\,;\,168\}$.
+
+\textbf{Bonus.} Intervalles de prévision conformes par ACI à 90\,\% autour du meilleur modèle, avec
+la couverture empirique, la couverture glissante, la largeur moyenne et la sensibilité au pas
+$\gamma$, testé de 0 à 0,05.
+
+\subsection*{Interprétations attendues}
+
+\begin{enumerate}
+  \item La persistance sera difficile à battre (autocorrélation de 0,994) ; un intervalle bootstrap
+  contenant 0 serait un résultat en soi.
+  \item Le pas constant devrait battre le pas décroissant $\eta_t = 1/(\lambda t)$ de l'OGD ridge sur le test : ce dernier fige
+  $\theta_t$, alors que la série dérive.
+  \item FTL et FTRL, qui pèsent autant le passé lointain que le récent, devraient réagir lentement
+  au changement de régime, comme la moyenne historique vue en cours.
+  \item Le newsvendor s'équilibre quand $\mathbb{P}(y_t < \hat q_t) = \tau$ : le taux de rupture
+  devrait approcher 10\,\%, et la version avec covariables réduire la perte pinball.
+  \item Sans ajustement ($\gamma = 0$), les intervalles devraient être trop larges en hiver ; l'ACI
+  devrait ramener la couverture vers 90\,\% avec des intervalles plus étroits.
+\end{enumerate}
+
+\end{document}
